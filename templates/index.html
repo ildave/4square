@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin=""/>
+<link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.0/dist/MarkerCluster.css" />
+<link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.0/dist/MarkerCluster.Default.css" />
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+<script src="https://unpkg.com/leaflet.markercluster@1.5.0/dist/leaflet.markercluster.js"></script>
+
+<style>
+* {
+  -webkit-tap-highlight-color: transparent;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+html, body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100vh;
+  overflow: hidden;
+  -webkit-touch-callout: none;
+}
+
+#map {
+  width: 100%;
+  height: 100%;
+  position: absolute;
+  top: 0;
+  left: 0;
+}
+
+#loader {
+  position: fixed;
+  bottom: 0;
+  left: 0;
+  width: 75px;
+  background-color: #ff0000;
+  color: #ffffff;
+  border: 1px solid #ff0000;
+  border-radius: 0px 5px 0px 0px;
+  font-weight: bold;
+  z-index: 100000;
+  pointer-events: none;
+}
+
+/* Optimize Leaflet rendering */
+.leaflet-container {
+  -webkit-font-smoothing: antialiased;
+  -webkit-backface-visibility: hidden;
+  backface-visibility: hidden;
+}
+
+.leaflet-marker-pane {
+  will-change: transform;
+}
+
+.leaflet-popup {
+  will-change: auto;
+}
+
+/* Disable cluster animation on mobile */
+.marker-cluster {
+  animation: none !important;
+}
+</style>
+</head>
+<body>
+<div id="map"></div>
+<div id="loader">Loading...</div>
+<script>
+// Mobile detection
+var isMobile = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent);
+
+// Initialize map with mobile-friendly settings
+var map = L.map('map', {
+    zoomControl: true,
+    touchZoom: true,
+    doubleClickZoom: true,
+    scrollWheelZoom: !isMobile,  // Disable scroll zoom on mobile
+    boxZoom: false,
+    keyboard: false,
+    inertia: true,
+    inertiaDeceleration: 3000,  // Faster deceleration on mobile
+    inertiaMaxSpeed: 1500,
+    fadeAnimation: false,       // Disable expensive animations on mobile
+    markerZoomAnimation: false,
+    zoomAnimation: !isMobile,   // Disable zoom animation on mobile
+    preferCanvas: true          // Use canvas rendering (faster on mobile)
+}).setView([45.0667, 7.7000], 6);
+
+// Add tile layer with reduced quality on mobile to improve performance
+L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    maxZoom: 19,
+    attribution: '&copy; <a href="http://www.openstreetmap.org/copyright">OpenStreetMap</a>',
+    updateWhenIdle: !isMobile,  // Update tiles continuously on mobile for smoother panning
+    updateInterval: isMobile ? 200 : 200
+}).addTo(map);
+
+// Create marker cluster group with mobile-optimized settings
+var markerClusterGroup = L.markerClusterGroup({
+    maxClusterRadius: isMobile ? 50 : 80,    // Smaller clusters on mobile (less re-rendering)
+    disableClusteringAtZoom: 16,             // Cluster more aggressively
+    animate: false,                          // Disable cluster animations
+    chunkedLoading: true,                    // Load markers in chunks
+    chunkInterval: 100,
+    chunkDelay: 50
+});
+
+fetch("/foursquare")
+    .then(response => response.json())
+    .then(data => {
+        var venues = data.venues;
+        var markers = [];
+        
+        // Pre-allocate array for better performance
+        markers.length = venues.length;
+        
+        // Batch create all markers
+        for (var i = 0; i < venues.length; i++) {
+            var item = venues[i];
+            var popupContent = item.name + " - " + item.category + " - Visite: " + item.count;
+            var marker = L.marker([item.lat, item.lon], {
+                icon: L.Icon.Default.prototype.options,
+                keyboard: false
+            })
+            .bindPopup(popupContent, { 
+                autoPan: isMobile ? false : true,  // Don't auto-pan on mobile
+                keepInView: false,
+                className: 'venue-popup'
+            });
+            markers[i] = marker;
+        }
+        
+        // Add all markers at once
+        markerClusterGroup.addLayers(markers);
+        map.addLayer(markerClusterGroup);
+        
+        // Hide loader
+        var loader = document.getElementById('loader');
+        loader.style.display = 'none';
+        
+        console.log("Markers loaded:", venues.length);
+    })
+    .catch(function(error) {
+        console.error("Error:", error);
+        document.getElementById('loader').style.display = 'none';
+    });
+</script>
+</body>
+</html>
